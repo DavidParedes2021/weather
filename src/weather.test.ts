@@ -10,18 +10,24 @@ afterEach(() => {
 })
 
 describe('getCurrentTemperature', () => {
-  it('returns the place, country and temperature when the city is found', async () => {
+  it('returns the place, country, temperature and wind speed when the city is found', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
         jsonResponse({ results: [{ name: 'São Paulo', country: 'Brazil', latitude: -23.5, longitude: -46.6 }] }),
       )
-      .mockResolvedValueOnce(jsonResponse({ current: { temperature_2m: 24.6 } }))
+      .mockResolvedValueOnce(jsonResponse({ current: { temperature_2m: 24.6, wind_speed_10m: 14.2 } }))
     vi.stubGlobal('fetch', fetchMock)
 
     const result = await getCurrentTemperature('São Paulo')
 
-    expect(result).toEqual({ status: 'found', place: 'São Paulo', country: 'Brazil', temperatureC: 24.6 })
+    expect(result).toEqual({
+      status: 'found',
+      place: 'São Paulo',
+      country: 'Brazil',
+      temperatureC: 24.6,
+      windSpeedKmh: 14.2,
+    })
     expect(fetchMock).toHaveBeenCalledTimes(2)
     const geoUrl = String(fetchMock.mock.calls[0][0])
     expect(geoUrl).toContain('name=S%C3%A3o+Paulo')
@@ -29,8 +35,59 @@ describe('getCurrentTemperature', () => {
     const forecastUrl = String(fetchMock.mock.calls[1][0])
     expect(forecastUrl).toContain('latitude=-23.5')
     expect(forecastUrl).toContain('longitude=-46.6')
-    expect(forecastUrl).toContain('current=temperature_2m')
+    expect(forecastUrl).toContain('current=temperature_2m%2Cwind_speed_10m')
   })
+
+  it('asks the forecast for wind_speed_10m alongside temperature_2m', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ results: [{ name: 'Paris', country: 'France', latitude: 48.85, longitude: 2.35 }] }))
+      .mockResolvedValueOnce(jsonResponse({ current: { temperature_2m: 12.3, wind_speed_10m: 9 } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await getCurrentTemperature('Paris')
+
+    const forecastUrl = String(fetchMock.mock.calls[1][0])
+    expect(forecastUrl).toContain('temperature_2m')
+    expect(forecastUrl).toContain('wind_speed_10m')
+  })
+
+  it('returns found without windSpeedKmh when the forecast has no wind value', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          jsonResponse({ results: [{ name: 'São Paulo', country: 'Brazil', latitude: -23.5, longitude: -46.6 }] }),
+        )
+        .mockResolvedValueOnce(jsonResponse({ current: { temperature_2m: 24.6 } })),
+    )
+
+    const result = await getCurrentTemperature('São Paulo')
+
+    expect(result).toEqual({ status: 'found', place: 'São Paulo', country: 'Brazil', temperatureC: 24.6 })
+    expect(result).not.toHaveProperty('windSpeedKmh')
+  })
+
+  it.each([null, 'fast', Number.NaN])(
+    'returns found without windSpeedKmh when the wind value is %s',
+    async (windSpeed) => {
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce(
+            jsonResponse({ results: [{ name: 'São Paulo', country: 'Brazil', latitude: -23.5, longitude: -46.6 }] }),
+          )
+          .mockResolvedValueOnce(jsonResponse({ current: { temperature_2m: 24.6, wind_speed_10m: windSpeed } })),
+      )
+
+      const result = await getCurrentTemperature('São Paulo')
+
+      expect(result).toEqual({ status: 'found', place: 'São Paulo', country: 'Brazil', temperatureC: 24.6 })
+      expect(result).not.toHaveProperty('windSpeedKmh')
+    },
+  )
 
   it('returns not-found without a forecast request when there are no results', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ generationtime_ms: 0.1 }))
@@ -75,17 +132,32 @@ describe('getCurrentTemperature', () => {
 
 describe('formatResult', () => {
   it('formats the place with a country', () => {
-    expect(formatResult({ status: 'found', place: 'Paris', country: 'France', temperatureC: 12.3 })).toBe(
-      'Paris, France: 12.3°C',
-    )
+    expect(
+      formatResult({ status: 'found', place: 'Paris', country: 'France', temperatureC: 12.3, windSpeedKmh: 14.4 }),
+    ).toBe('Paris, France: 12.3°C · Wind: 14 km/h')
   })
 
   it('formats the place without a country', () => {
-    expect(formatResult({ status: 'found', place: 'Paris', temperatureC: 12.3 })).toBe('Paris: 12.3°C')
+    expect(formatResult({ status: 'found', place: 'Paris', temperatureC: 12.3, windSpeedKmh: 14.4 })).toBe(
+      'Paris: 12.3°C · Wind: 14 km/h',
+    )
   })
 
   it('rounds to at most one decimal place', () => {
-    expect(formatResult({ status: 'found', place: 'Paris', temperatureC: 12.34 })).toBe('Paris: 12.3°C')
-    expect(formatResult({ status: 'found', place: 'Paris', temperatureC: 12 })).toBe('Paris: 12°C')
+    expect(formatResult({ status: 'found', place: 'Paris', temperatureC: 12.34 })).toBe('Paris: 12.3°C · Wind: –')
+    expect(formatResult({ status: 'found', place: 'Paris', temperatureC: 12 })).toBe('Paris: 12°C · Wind: –')
+  })
+
+  it('rounds the wind speed to a whole number', () => {
+    expect(formatResult({ status: 'found', place: 'Paris', temperatureC: 12.3, windSpeedKmh: 14.4 })).toBe(
+      'Paris: 12.3°C · Wind: 14 km/h',
+    )
+    expect(formatResult({ status: 'found', place: 'Paris', temperatureC: 12.3, windSpeedKmh: 14.6 })).toBe(
+      'Paris: 12.3°C · Wind: 15 km/h',
+    )
+  })
+
+  it('shows a dash when the wind speed is missing', () => {
+    expect(formatResult({ status: 'found', place: 'Paris', temperatureC: 12.3 })).toBe('Paris: 12.3°C · Wind: \u2013')
   })
 })
