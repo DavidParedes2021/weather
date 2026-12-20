@@ -1,0 +1,50 @@
+# Weather
+
+A small browser weather app built with Vite and TypeScript. Tests use Vitest.
+
+## Setup
+
+A fresh checkout needs Node 22+ and:
+
+```bash
+npm ci
+```
+
+No env files are needed.
+
+## Dev server
+
+```bash
+npm run dev -- --port <port> --strictPort
+```
+
+Serves the app at `http://localhost:<port>/`.
+
+## Layout
+
+- `index.html`: the page shell.
+- `src/main.ts`: entry point; renders into `#app`.
+- `src/*.ts`: modules. Tests sit next to them as `src/*.test.ts`.
+
+## Validation
+
+These are the same commands `factory/checks.sh` runs:
+
+```bash
+npm ci --prefer-offline --no-audit --no-fund
+npm run typecheck   # tsc --noEmit
+npm test            # vitest run
+npm run build       # tsc --noEmit && vite build
+```
+
+## Software factory
+
+`/factory run` builds every open GitHub issue labeled `factory` through
+intake → spec → build → gate → review → approve, one PR per issue. State is in
+`factory/jobs/` (gitignored); `factory/bin/job` is its only writer. Checks:
+`factory/checks.sh`. Dashboard: `cd factory && python3 -m http.server`, then
+open http://localhost:8000/dashboard.html.
+
+Each job works in its own git worktree, a full checkout of the repo at
+`.worktrees/<job-id>` (gitignored). A tool run from the repo root that doesn't
+read `.gitignore` sees those copies too; exclude `.worktrees/` in its config.
