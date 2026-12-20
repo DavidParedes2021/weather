@@ -24,7 +24,7 @@ Serves the app at `http://localhost:<port>/`.
 
 - `index.html`: the page shell.
 - `src/main.ts`: entry point; renders into `#app`.
-- `src/weather.ts`: Open-Meteo city lookup and current temperature (keyless, no env needed).
+- `src/weather.ts`: Open-Meteo city lookup and current temperature and wind speed (keyless, no env needed).
 - `src/*.ts`: modules. Tests sit next to them as `src/*.test.ts`.
 
 ## Validation

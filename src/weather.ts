@@ -1,5 +1,5 @@
 export type TemperatureResult =
-  | { status: 'found'; place: string; country?: string; temperatureC: number }
+  | { status: 'found'; place: string; country?: string; temperatureC: number; windSpeedKmh?: number }
   | { status: 'not-found' }
   | { status: 'error' }
 
@@ -8,7 +8,7 @@ interface GeocodingResponse {
 }
 
 interface ForecastResponse {
-  current?: { temperature_2m?: unknown }
+  current?: { temperature_2m?: unknown; wind_speed_10m?: unknown }
 }
 
 export async function getCurrentTemperature(city: string): Promise<TemperatureResult> {
@@ -23,7 +23,7 @@ export async function getCurrentTemperature(city: string): Promise<TemperatureRe
     const forecastParams = new URLSearchParams({
       latitude: String(match.latitude),
       longitude: String(match.longitude),
-      current: 'temperature_2m',
+      current: 'temperature_2m,wind_speed_10m',
     })
     const forecastResponse = await fetch(`https://api.open-meteo.com/v1/forecast?${forecastParams}`)
     if (!forecastResponse.ok) return { status: 'error' }
@@ -31,7 +31,12 @@ export async function getCurrentTemperature(city: string): Promise<TemperatureRe
     const temperatureC = forecast.current?.temperature_2m
     if (typeof temperatureC !== 'number' || !Number.isFinite(temperatureC)) return { status: 'error' }
 
-    return { status: 'found', place: match.name, country: match.country, temperatureC }
+    const windSpeedKmh = forecast.current?.wind_speed_10m
+    if (typeof windSpeedKmh !== 'number' || !Number.isFinite(windSpeedKmh)) {
+      return { status: 'found', place: match.name, country: match.country, temperatureC }
+    }
+
+    return { status: 'found', place: match.name, country: match.country, temperatureC, windSpeedKmh }
   } catch {
     return { status: 'error' }
   }
@@ -40,5 +45,6 @@ export async function getCurrentTemperature(city: string): Promise<TemperatureRe
 export function formatResult(result: Extract<TemperatureResult, { status: 'found' }>): string {
   const place = result.country ? `${result.place}, ${result.country}` : result.place
   const temperature = Math.round(result.temperatureC * 10) / 10
-  return `${place}: ${temperature}°C`
+  const wind = result.windSpeedKmh === undefined ? '–' : `${Math.round(result.windSpeedKmh)} km/h`
+  return `${place}: ${temperature}°C · Wind: ${wind}`
 }
