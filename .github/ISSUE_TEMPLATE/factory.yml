@@ -1,0 +1,11 @@
+name: Feature request (factory)
+description: Ask the software factory to build something for the weather site
+labels: ["factory"]
+body:
+  - type: textarea
+    id: request
+    attributes:
+      label: What should the weather site do?
+      description: One small feature, described from the visitor's point of view.
+    validations:
+      required: true
