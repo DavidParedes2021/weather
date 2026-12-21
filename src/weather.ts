@@ -1,7 +1,7 @@
 import { formatTemperature, type TemperatureUnit } from './units.ts'
 
 export type TemperatureResult =
-  | { status: 'found'; place: string; country?: string; temperatureC: number; windSpeedKmh?: number }
+  | { status: 'found'; place: string; country?: string; temperatureC: number; windSpeedKmh?: number; weatherCode?: number }
   | { status: 'not-found' }
   | { status: 'error' }
 
@@ -19,7 +19,7 @@ interface GeocodingResponse {
 }
 
 interface ForecastResponse {
-  current?: { temperature_2m?: unknown; wind_speed_10m?: unknown }
+  current?: { temperature_2m?: unknown; wind_speed_10m?: unknown; weather_code?: unknown }
 }
 
 const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search'
@@ -68,7 +68,7 @@ export async function getTemperatureAt(place: {
     const forecastParams = new URLSearchParams({
       latitude: String(place.latitude),
       longitude: String(place.longitude),
-      current: 'temperature_2m,wind_speed_10m',
+      current: 'temperature_2m,wind_speed_10m,weather_code',
     })
     const forecastResponse = await fetch(`https://api.open-meteo.com/v1/forecast?${forecastParams}`)
     if (!forecastResponse.ok) return { status: 'error' }
@@ -76,12 +76,20 @@ export async function getTemperatureAt(place: {
     const temperatureC = forecast.current?.temperature_2m
     if (typeof temperatureC !== 'number' || !Number.isFinite(temperatureC)) return { status: 'error' }
 
-    const windSpeedKmh = forecast.current?.wind_speed_10m
-    if (typeof windSpeedKmh !== 'number' || !Number.isFinite(windSpeedKmh)) {
-      return { status: 'found', place: place.name, country: place.country, temperatureC }
+    const result: Extract<TemperatureResult, { status: 'found' }> = {
+      status: 'found',
+      place: place.name,
+      country: place.country,
+      temperatureC,
     }
 
-    return { status: 'found', place: place.name, country: place.country, temperatureC, windSpeedKmh }
+    const windSpeedKmh = forecast.current?.wind_speed_10m
+    if (typeof windSpeedKmh === 'number' && Number.isFinite(windSpeedKmh)) result.windSpeedKmh = windSpeedKmh
+
+    const weatherCode = forecast.current?.weather_code
+    if (typeof weatherCode === 'number' && Number.isFinite(weatherCode)) result.weatherCode = weatherCode
+
+    return result
   } catch {
     return { status: 'error' }
   }

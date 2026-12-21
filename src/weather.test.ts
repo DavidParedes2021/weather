@@ -89,6 +89,85 @@ describe('getCurrentTemperature', () => {
     },
   )
 
+  it('asks the forecast for weather_code after temperature_2m and wind_speed_10m', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ results: [{ name: 'Paris', country: 'France', latitude: 48.85, longitude: 2.35 }] }))
+      .mockResolvedValueOnce(jsonResponse({ current: { temperature_2m: 12.3, wind_speed_10m: 9, weather_code: 3 } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await getCurrentTemperature('Paris')
+
+    const forecastUrl = String(fetchMock.mock.calls[1][0])
+    expect(forecastUrl).toContain('current=temperature_2m%2Cwind_speed_10m%2Cweather_code')
+  })
+
+  it('returns weatherCode when the forecast has a numeric weather_code', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({ results: [{ name: 'Paris', country: 'France', latitude: 48.85, longitude: 2.35 }] }))
+        .mockResolvedValueOnce(jsonResponse({ current: { temperature_2m: 12.3, wind_speed_10m: 9, weather_code: 61 } })),
+    )
+
+    expect(await getCurrentTemperature('Paris')).toEqual({
+      status: 'found',
+      place: 'Paris',
+      country: 'France',
+      temperatureC: 12.3,
+      windSpeedKmh: 9,
+      weatherCode: 61,
+    })
+  })
+
+  it('returns weatherCode without windSpeedKmh when only the wind value is missing', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({ results: [{ name: 'Paris', country: 'France', latitude: 48.85, longitude: 2.35 }] }))
+        .mockResolvedValueOnce(jsonResponse({ current: { temperature_2m: 12.3, weather_code: 0 } })),
+    )
+
+    const result = await getCurrentTemperature('Paris')
+
+    expect(result).toEqual({ status: 'found', place: 'Paris', country: 'France', temperatureC: 12.3, weatherCode: 0 })
+    expect(result).not.toHaveProperty('windSpeedKmh')
+  })
+
+  it('returns found without weatherCode when the forecast has no weather_code', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({ results: [{ name: 'Paris', country: 'France', latitude: 48.85, longitude: 2.35 }] }))
+        .mockResolvedValueOnce(jsonResponse({ current: { temperature_2m: 12.3, wind_speed_10m: 9 } })),
+    )
+
+    const result = await getCurrentTemperature('Paris')
+
+    expect(result).toEqual({ status: 'found', place: 'Paris', country: 'France', temperatureC: 12.3, windSpeedKmh: 9 })
+    expect(result).not.toHaveProperty('weatherCode')
+  })
+
+  it.each(['61', null, Number.NaN])('returns found without weatherCode when weather_code is %s', async (weatherCode) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({ results: [{ name: 'Paris', country: 'France', latitude: 48.85, longitude: 2.35 }] }))
+        .mockResolvedValueOnce(
+          jsonResponse({ current: { temperature_2m: 12.3, wind_speed_10m: 9, weather_code: weatherCode } }),
+        ),
+    )
+
+    const result = await getCurrentTemperature('Paris')
+
+    expect(result).toEqual({ status: 'found', place: 'Paris', country: 'France', temperatureC: 12.3, windSpeedKmh: 9 })
+    expect(result).not.toHaveProperty('weatherCode')
+  })
+
   it('returns not-found without a forecast request when there are no results', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ generationtime_ms: 0.1 }))
     vi.stubGlobal('fetch', fetchMock)
