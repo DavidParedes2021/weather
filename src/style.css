@@ -261,6 +261,19 @@ button:disabled {
   font-weight: var(--font-weight-medium);
 }
 
+#status[data-state='result'] > .result-temp,
+#status[data-state='result'] > .result-wind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.result-icon {
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+}
+
 .result-temp {
   margin: var(--space-1) 0;
   font-size: var(--font-size-xxl);
