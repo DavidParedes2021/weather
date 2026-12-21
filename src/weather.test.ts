@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { formatResult, getCurrentTemperature } from './weather.ts'
+import { formatResult, formatResultParts, getCurrentTemperature } from './weather.ts'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status })
@@ -159,5 +159,35 @@ describe('formatResult', () => {
 
   it('shows a dash when the wind speed is missing', () => {
     expect(formatResult({ status: 'found', place: 'Paris', temperatureC: 12.3 })).toBe('Paris: 12.3°C · Wind: \u2013')
+  })
+})
+
+describe('formatResultParts', () => {
+  it('splits a result with a country into place, temperature and wind', () => {
+    expect(
+      formatResultParts({ status: 'found', place: 'Paris', country: 'France', temperatureC: 12.3, windSpeedKmh: 14.4 }),
+    ).toEqual({ place: 'Paris, France', temperature: '12.3°C', wind: 'Wind: 14 km/h' })
+  })
+
+  it('uses the place alone without a country', () => {
+    expect(formatResultParts({ status: 'found', place: 'Paris', temperatureC: 12.3, windSpeedKmh: 14.4 })).toEqual({
+      place: 'Paris',
+      temperature: '12.3°C',
+      wind: 'Wind: 14 km/h',
+    })
+  })
+
+  it('shows a dash when the wind speed is missing', () => {
+    expect(formatResultParts({ status: 'found', place: 'Paris', country: 'France', temperatureC: 12.3 })).toEqual({
+      place: 'Paris, France',
+      temperature: '12.3°C',
+      wind: 'Wind: \u2013',
+    })
+  })
+
+  it('joins into the formatResult text', () => {
+    const result = { status: 'found', place: 'Paris', country: 'France', temperatureC: 12.34, windSpeedKmh: 14.6 } as const
+    const { place, temperature, wind } = formatResultParts(result)
+    expect(formatResult(result)).toBe(`${place}: ${temperature} · ${wind}`)
   })
 })

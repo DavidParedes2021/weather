@@ -42,9 +42,18 @@ export async function getCurrentTemperature(city: string): Promise<TemperatureRe
   }
 }
 
-export function formatResult(result: Extract<TemperatureResult, { status: 'found' }>): string {
+export function formatResultParts(result: Extract<TemperatureResult, { status: 'found' }>): {
+  place: string
+  temperature: string
+  wind: string
+} {
   const place = result.country ? `${result.place}, ${result.country}` : result.place
-  const temperature = Math.round(result.temperatureC * 10) / 10
-  const wind = result.windSpeedKmh === undefined ? '–' : `${Math.round(result.windSpeedKmh)} km/h`
-  return `${place}: ${temperature}°C · Wind: ${wind}`
+  const temperature = `${Math.round(result.temperatureC * 10) / 10}°C`
+  const wind = result.windSpeedKmh === undefined ? 'Wind: –' : `Wind: ${Math.round(result.windSpeedKmh)} km/h`
+  return { place, temperature, wind }
+}
+
+export function formatResult(result: Extract<TemperatureResult, { status: 'found' }>): string {
+  const { place, temperature, wind } = formatResultParts(result)
+  return `${place}: ${temperature} · ${wind}`
 }
