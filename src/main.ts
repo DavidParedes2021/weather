@@ -1,4 +1,5 @@
 import './style.css'
+import { THERMOMETER_ICON, WIND_ICON } from './icons.ts'
 import { celsiusToFahrenheit } from './temperature.ts'
 import { loadUnit, saveUnit, type TemperatureUnit } from './units.ts'
 import {
@@ -54,6 +55,14 @@ if (app) {
     return element
   }
 
+  function iconSpan(className: string, icon: string, text: string): HTMLSpanElement {
+    const element = span(className, text)
+    const template = document.createElement('template')
+    template.innerHTML = icon
+    element.prepend(template.content.firstElementChild!)
+    return element
+  }
+
   function renderUnitToggle() {
     unitToggle.dataset.unit = unit
     unitToggle.setAttribute('aria-label', `°C / °F, showing ${unit === 'F' ? 'Fahrenheit' : 'Celsius'}`)
@@ -71,9 +80,9 @@ if (app) {
         status.replaceChildren(
           span('result-place', place),
           document.createTextNode(': '),
-          span('result-temp', temperature),
+          iconSpan('result-temp', THERMOMETER_ICON, temperature),
           document.createTextNode(' · '),
-          span('result-wind', wind),
+          iconSpan('result-wind', WIND_ICON, wind),
         )
         break
       }
