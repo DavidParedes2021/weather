@@ -23,7 +23,8 @@ Serves the app at `http://localhost:<port>/`.
 ## Layout
 
 - `index.html`: the page shell.
-- `src/main.ts`: entry point; renders into `#app`.
+- `src/main.ts`: entry point; renders into `#app`. `#status` carries a `data-state` of `loading`, `error` or `result`.
+- `src/style.css`: the page stylesheet, plain CSS imported by `main.ts`; light and dark through `prefers-color-scheme`.
 - `src/weather.ts`: Open-Meteo city lookup and current temperature and wind speed (keyless, no env needed).
 - `src/*.ts`: modules. Tests sit next to them as `src/*.test.ts`.
 
