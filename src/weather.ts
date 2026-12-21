@@ -1,3 +1,5 @@
+import { formatTemperature, type TemperatureUnit } from './units.ts'
+
 export type TemperatureResult =
   | { status: 'found'; place: string; country?: string; temperatureC: number; windSpeedKmh?: number }
   | { status: 'not-found' }
@@ -85,13 +87,16 @@ export async function getTemperatureAt(place: {
   }
 }
 
-export function formatResultParts(result: Extract<TemperatureResult, { status: 'found' }>): {
+export function formatResultParts(
+  result: Extract<TemperatureResult, { status: 'found' }>,
+  unit: TemperatureUnit = 'C',
+): {
   place: string
   temperature: string
   wind: string
 } {
   const place = result.country ? `${result.place}, ${result.country}` : result.place
-  const temperature = `${Math.round(result.temperatureC * 10) / 10}°C`
+  const temperature = formatTemperature(result.temperatureC, unit)
   const wind = result.windSpeedKmh === undefined ? 'Wind: –' : `Wind: ${Math.round(result.windSpeedKmh)} km/h`
   return { place, temperature, wind }
 }

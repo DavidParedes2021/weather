@@ -199,6 +199,24 @@ button:disabled {
   cursor: not-allowed;
 }
 
+#unit-toggle {
+  display: block;
+  margin-top: var(--space-4);
+  border-color: var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-weight: normal;
+}
+
+#unit-toggle:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  background-color: var(--color-info-bg);
+}
+
+#unit-toggle .unit-active {
+  font-weight: var(--font-weight-bold);
+}
+
 #status {
   margin: var(--space-6) 0 0;
   padding: var(--space-3) var(--space-4);

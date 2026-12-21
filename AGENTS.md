@@ -23,9 +23,10 @@ Serves the app at `http://localhost:<port>/`.
 ## Layout
 
 - `index.html`: the page shell.
-- `src/main.ts`: entry point; renders into `#app`. `#city-input` is a combobox that shows place suggestions in the `#city-suggestions` listbox. `#status` carries a `data-state` of `loading`, `error` or `result`.
+- `src/main.ts`: entry point; renders into `#app`. `#city-input` is a combobox that shows place suggestions in the `#city-suggestions` listbox. `#status` carries a `data-state` of `loading`, `error` or `result`. `#unit-toggle` is the °C/°F toggle; its `data-unit` is `C` or `F`, saved in localStorage under `weather.temperatureUnit`.
 - `src/style.css`: the page stylesheet, plain CSS imported by `main.ts`; light and dark through `prefers-color-scheme`.
 - `src/weather.ts`: Open-Meteo city lookup, place suggestions (`suggestPlaces`), and current temperature and wind speed by city or by coordinates (`getTemperatureAt`) (keyless, no env needed).
+- `src/units.ts`: temperature unit formatting (`formatTemperature`) and loading and saving the chosen unit (`loadUnit`, `saveUnit`).
 - `src/*.ts`: modules. Tests sit next to them as `src/*.test.ts`.
 
 ## Validation
