@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { formatResult, formatResultParts, getCurrentTemperature } from './weather.ts'
+import { formatResult, formatResultParts, getCurrentTemperature, getTemperatureAt, suggestPlaces } from './weather.ts'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status })
@@ -127,6 +127,158 @@ describe('getCurrentTemperature', () => {
     )
 
     expect(await getCurrentTemperature('Paris')).toEqual({ status: 'error' })
+  })
+})
+
+describe('suggestPlaces', () => {
+  it('sends count=5 and the encoded name', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ results: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await suggestPlaces('São Paulo')
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const geoUrl = String(fetchMock.mock.calls[0][0])
+    expect(geoUrl).toContain('https://geocoding-api.open-meteo.com/v1/search?')
+    expect(geoUrl).toContain('name=S%C3%A3o+Paulo')
+    expect(geoUrl).toContain('count=5')
+    expect(geoUrl).toContain('language=en')
+    expect(geoUrl).toContain('format=json')
+  })
+
+  it('returns at most 5 suggestions even if the API returns more', async () => {
+    const results = Array.from({ length: 7 }, (_, i) => ({
+      name: `Paris ${i}`,
+      country: 'France',
+      latitude: 48 + i,
+      longitude: 2,
+    }))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse({ results })))
+
+    const suggestions = await suggestPlaces('paris')
+
+    expect(suggestions).toHaveLength(5)
+    expect(suggestions.map((s) => s.name)).toEqual(['Paris 0', 'Paris 1', 'Paris 2', 'Paris 3', 'Paris 4'])
+  })
+
+  it('labels a suggestion with name, region and country', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        jsonResponse({
+          results: [{ id: 1, name: 'Paris', admin1: 'Texas', country: 'United States', latitude: 33.66, longitude: -95.56 }],
+        }),
+      ),
+    )
+
+    expect(await suggestPlaces('paris')).toEqual([
+      {
+        name: 'Paris',
+        region: 'Texas',
+        country: 'United States',
+        latitude: 33.66,
+        longitude: -95.56,
+        label: 'Paris, Texas, United States',
+      },
+    ])
+  })
+
+  it('skips a missing region in the label', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        jsonResponse({ results: [{ name: 'Monaco', country: 'Monaco', latitude: 43.73, longitude: 7.42 }] }),
+      ),
+    )
+
+    const [suggestion] = await suggestPlaces('monaco')
+
+    expect(suggestion.label).toBe('Monaco, Monaco')
+    expect(suggestion.region).toBeUndefined()
+  })
+
+  it('skips a missing country and an empty region in the label', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        jsonResponse({
+          results: [
+            { name: 'Somewhere', admin1: 'Region', latitude: 1, longitude: 2 },
+            { name: 'Elsewhere', admin1: '', latitude: 3, longitude: 4 },
+          ],
+        }),
+      ),
+    )
+
+    const suggestions = await suggestPlaces('where')
+
+    expect(suggestions.map((s) => s.label)).toEqual(['Somewhere, Region', 'Elsewhere'])
+    expect(suggestions[0].country).toBeUndefined()
+  })
+
+  it('returns [] on a non-OK response (failure)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({}, 500)))
+
+    expect(await suggestPlaces('paris')).toEqual([])
+  })
+
+  it('returns [] when fetch rejects (failure)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+
+    expect(await suggestPlaces('paris')).toEqual([])
+  })
+
+  it('returns [] when the response has no results', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse({ generationtime_ms: 0.1 })))
+
+    expect(await suggestPlaces('xyzzyqqqplonk')).toEqual([])
+  })
+
+  it('returns [] on malformed JSON (failure)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('not json', { status: 200 })))
+
+    expect(await suggestPlaces('paris')).toEqual([])
+  })
+
+  it('passes the abort signal to fetch and returns [] when aborted', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new DOMException('Aborted', 'AbortError'))
+    vi.stubGlobal('fetch', fetchMock)
+    const controller = new AbortController()
+
+    expect(await suggestPlaces('paris', controller.signal)).toEqual([])
+    expect(fetchMock.mock.calls[0][1]).toEqual({ signal: controller.signal })
+  })
+})
+
+describe('getTemperatureAt', () => {
+  it('sends the given coordinates to the forecast and returns the given name and country', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ current: { temperature_2m: 18.4, wind_speed_10m: 11.2 } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await getTemperatureAt({ name: 'Paris', country: 'United States', latitude: 33.66, longitude: -95.56 })
+
+    expect(result).toEqual({
+      status: 'found',
+      place: 'Paris',
+      country: 'United States',
+      temperatureC: 18.4,
+      windSpeedKmh: 11.2,
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const forecastUrl = String(fetchMock.mock.calls[0][0])
+    expect(forecastUrl).toContain('https://api.open-meteo.com/v1/forecast?')
+    expect(forecastUrl).toContain('latitude=33.66')
+    expect(forecastUrl).toContain('longitude=-95.56')
+    expect(forecastUrl).toContain('current=temperature_2m%2Cwind_speed_10m')
+    expect(forecastUrl).not.toContain('geocoding-api')
+  })
+
+  it('returns error when the forecast has no numeric temperature (failure)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse({ current: {} })))
+
+    expect(await getTemperatureAt({ name: 'Paris', latitude: 48.85, longitude: 2.35 })).toEqual({ status: 'error' })
   })
 })
 
