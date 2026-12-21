@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Software Factory</title>
+<title>Weather Factory</title>
 <style>
   :root {
     --bg: #14151b;
@@ -21,6 +21,23 @@
     --merged: #bd93f9;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f6f3;
+      --panel: #ffffff;
+      --card: #ffffff;
+      --card-hover: #f1f1ec;
+      --line: #e2e1da;
+      --text: #1c1d22;
+      --muted: #5f6372;
+      --faint: #9a9daa;
+      --active: #0b7fa8;
+      --pass: #1f8a3a;
+      --changes: #b55d00;
+      --human: #c92a2a;
+      --merged: #7048c4;
+    }
+  }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
   body {
@@ -33,9 +50,18 @@
 
   /* Header */
   header {
-    display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
     flex-wrap: wrap; padding: 28px 32px 8px;
   }
+  .brand { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; min-width: 0; }
+  .nav { display: flex; gap: 8px; flex-wrap: wrap; }
+  .nav a {
+    color: var(--text); text-decoration: none; font-size: 13px; padding: 6px 12px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+    transition: border-color .15s, background .15s;
+  }
+  .nav a:hover { border-color: var(--muted); background: var(--card-hover); }
+  .nav a:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
   h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
   .status { font-family: var(--mono); font-size: 12px; color: var(--muted); }
   .status .dot {
@@ -254,15 +280,20 @@
 </head>
 <body>
 <header>
-  <h1>Software factory</h1>
-  <div class="status" id="status">connecting…</div>
+  <div class="brand">
+    <h1>Weather Factory</h1>
+    <div class="status" id="status">connecting…</div>
+  </div>
+  <nav class="nav" aria-label="Links">
+    <a href="/">Weather site</a>
+    <a href="/request/">Request a feature</a>
+    <a href="https://github.com/DavidParedes2021/weather/issues?q=is%3Aissue+state%3Aopen" target="_blank" rel="noopener noreferrer">GitHub issues ↗</a>
+  </nav>
 </header>
 <div id="banner"></div>
 <main class="board" id="board"></main>
 <footer>
-  <span>/factory run</span>
-  <span>/factory run &lt;n&gt;</span>
-  <span>/factory &lt;anything&gt;</span>
+  <span>Each request goes intake → spec → build → checks → review → approve, and merges as one pull request.</span>
   <span id="totals"></span>
 </footer>
 
@@ -285,7 +316,7 @@
 <script>
 const POLL_MS = 2000
 const COLUMNS = [
-  { label: 'Intake', who: 'intake · fable', stages: ['intake', 'needs-info'] },
+  { label: 'Intake', who: 'intake · opus', stages: ['intake', 'needs-info'] },
   { label: 'Spec', who: 'spec-writer · opus', stages: ['spec'] },
   { label: 'Build', who: 'builder · gate', stages: ['build', 'gate'] },
   { label: 'Review', who: 'routed reviewers', stages: ['review'] },
