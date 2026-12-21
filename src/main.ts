@@ -1,4 +1,5 @@
 import './style.css'
+import { getCondition } from './conditions.ts'
 import { THERMOMETER_ICON, WIND_ICON } from './icons.ts'
 import { celsiusToFahrenheit } from './temperature.ts'
 import { loadUnit, saveUnit, type TemperatureUnit } from './units.ts'
@@ -84,6 +85,14 @@ if (app) {
           document.createTextNode(' · '),
           iconSpan('result-wind', WIND_ICON, wind),
         )
+        const condition = getCondition(result.weatherCode)
+        if (condition) {
+          const icon = span('result-condition', condition.emoji)
+          icon.setAttribute('role', 'img')
+          icon.setAttribute('aria-label', condition.label)
+          icon.title = condition.label
+          status.prepend(icon)
+        }
         break
       }
       case 'not-found':

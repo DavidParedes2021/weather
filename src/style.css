@@ -256,6 +256,11 @@ button:disabled {
   line-height: var(--line-height);
 }
 
+.result-condition {
+  font-size: var(--font-size-xxl);
+  line-height: var(--line-height);
+}
+
 .result-place {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-medium);
