@@ -1,5 +1,6 @@
 import './style.css'
 import { celsiusToFahrenheit } from './temperature.ts'
+import { loadUnit, saveUnit, type TemperatureUnit } from './units.ts'
 import {
   formatResultParts,
   getCurrentTemperature,
@@ -24,6 +25,7 @@ if (app) {
   </div>
   <button type="submit">Get temperature</button>
 </form>
+<button id="unit-toggle" type="button"><span data-unit="C">°C</span> / <span data-unit="F">°F</span></button>
 <p id="status" aria-live="polite"></p>
 <p>${celsius}°C is ${celsiusToFahrenheit(celsius)}°F</p>`
 
@@ -32,6 +34,11 @@ if (app) {
   const list = app.querySelector<HTMLUListElement>('#city-suggestions')!
   const button = form.querySelector<HTMLButtonElement>('button')!
   const status = app.querySelector<HTMLParagraphElement>('#status')!
+  const unitToggle = app.querySelector<HTMLButtonElement>('#unit-toggle')!
+
+  let unit: TemperatureUnit = loadUnit(() => localStorage)
+  // The last found result, kept so a unit change can redraw it without a new request.
+  let lastResult: Extract<TemperatureResult, { status: 'found' }> | undefined
 
   let suggestions: PlaceSuggestion[] = []
   let highlighted = -1
@@ -47,10 +54,19 @@ if (app) {
     return element
   }
 
+  function renderUnitToggle() {
+    unitToggle.dataset.unit = unit
+    unitToggle.setAttribute('aria-label', `°C / °F, showing ${unit === 'F' ? 'Fahrenheit' : 'Celsius'}`)
+    unitToggle.querySelectorAll<HTMLSpanElement>('span').forEach((symbol) => {
+      symbol.classList.toggle('unit-active', symbol.dataset.unit === unit)
+    })
+  }
+
   function renderResult(result: TemperatureResult) {
+    lastResult = result.status === 'found' ? result : undefined
     switch (result.status) {
       case 'found': {
-        const { place, temperature, wind } = formatResultParts(result)
+        const { place, temperature, wind } = formatResultParts(result, unit)
         status.dataset.state = 'result'
         status.replaceChildren(
           span('result-place', place),
@@ -73,6 +89,7 @@ if (app) {
   }
 
   async function showWeather(load: () => Promise<TemperatureResult>) {
+    lastResult = undefined
     status.dataset.state = 'loading'
     status.textContent = 'Loading…'
     button.disabled = true
@@ -82,6 +99,15 @@ if (app) {
       button.disabled = false
     }
   }
+
+  unitToggle.addEventListener('click', () => {
+    unit = unit === 'C' ? 'F' : 'C'
+    saveUnit(() => localStorage, unit)
+    renderUnitToggle()
+    if (status.dataset.state === 'result' && lastResult) renderResult(lastResult)
+  })
+
+  renderUnitToggle()
 
   function cancelSuggestions() {
     clearTimeout(debounceTimer)
@@ -205,6 +231,7 @@ if (app) {
     closeList()
     const city = input.value.trim()
     if (!city) {
+      lastResult = undefined
       status.dataset.state = 'error'
       status.textContent = 'Please enter a city name.'
       return
