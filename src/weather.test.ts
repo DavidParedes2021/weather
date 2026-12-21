@@ -342,4 +342,10 @@ describe('formatResultParts', () => {
     const { place, temperature, wind } = formatResultParts(result)
     expect(formatResult(result)).toBe(`${place}: ${temperature} · ${wind}`)
   })
+
+  it('formats the temperature in fahrenheit when asked', () => {
+    expect(
+      formatResultParts({ status: 'found', place: 'Paris', country: 'France', temperatureC: 12.3, windSpeedKmh: 14.4 }, 'F'),
+    ).toEqual({ place: 'Paris, France', temperature: '54.1°F', wind: 'Wind: 14 km/h' })
+  })
 })
