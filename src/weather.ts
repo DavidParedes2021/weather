@@ -1,7 +1,17 @@
 import { formatTemperature, type TemperatureUnit } from './units.ts'
 
 export type TemperatureResult =
-  | { status: 'found'; place: string; country?: string; temperatureC: number; windSpeedKmh?: number; weatherCode?: number }
+  | {
+      status: 'found'
+      place: string
+      country?: string
+      temperatureC: number
+      windSpeedKmh?: number
+      weatherCode?: number
+      humidityPercent?: number
+      uvIndex?: number
+      precipitationProbabilityPercent?: number
+    }
   | { status: 'not-found' }
   | { status: 'error' }
 
@@ -19,7 +29,14 @@ interface GeocodingResponse {
 }
 
 interface ForecastResponse {
-  current?: { temperature_2m?: unknown; wind_speed_10m?: unknown; weather_code?: unknown }
+  current?: {
+    temperature_2m?: unknown
+    wind_speed_10m?: unknown
+    weather_code?: unknown
+    relative_humidity_2m?: unknown
+    uv_index?: unknown
+    precipitation_probability?: unknown
+  }
 }
 
 const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search'
@@ -68,7 +85,7 @@ export async function getTemperatureAt(place: {
     const forecastParams = new URLSearchParams({
       latitude: String(place.latitude),
       longitude: String(place.longitude),
-      current: 'temperature_2m,wind_speed_10m,weather_code',
+      current: 'temperature_2m,wind_speed_10m,weather_code,relative_humidity_2m,uv_index,precipitation_probability',
     })
     const forecastResponse = await fetch(`https://api.open-meteo.com/v1/forecast?${forecastParams}`)
     if (!forecastResponse.ok) return { status: 'error' }
@@ -88,6 +105,17 @@ export async function getTemperatureAt(place: {
 
     const weatherCode = forecast.current?.weather_code
     if (typeof weatherCode === 'number' && Number.isFinite(weatherCode)) result.weatherCode = weatherCode
+
+    const humidityPercent = forecast.current?.relative_humidity_2m
+    if (typeof humidityPercent === 'number' && Number.isFinite(humidityPercent)) result.humidityPercent = humidityPercent
+
+    const uvIndex = forecast.current?.uv_index
+    if (typeof uvIndex === 'number' && Number.isFinite(uvIndex)) result.uvIndex = uvIndex
+
+    const precipitationProbabilityPercent = forecast.current?.precipitation_probability
+    if (typeof precipitationProbabilityPercent === 'number' && Number.isFinite(precipitationProbabilityPercent)) {
+      result.precipitationProbabilityPercent = precipitationProbabilityPercent
+    }
 
     return result
   } catch {

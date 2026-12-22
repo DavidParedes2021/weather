@@ -359,6 +359,60 @@ describe('getTemperatureAt', () => {
 
     expect(await getTemperatureAt({ name: 'Paris', latitude: 48.85, longitude: 2.35 })).toEqual({ status: 'error' })
   })
+
+  it('asks for all six current values in one request and returns them', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        current: {
+          temperature_2m: 18.4,
+          wind_speed_10m: 11.2,
+          weather_code: 3,
+          relative_humidity_2m: 64,
+          uv_index: 0,
+          precipitation_probability: 35,
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(await getTemperatureAt({ name: 'Paris', latitude: 48.85, longitude: 2.35 })).toEqual({
+      status: 'found',
+      place: 'Paris',
+      temperatureC: 18.4,
+      windSpeedKmh: 11.2,
+      weatherCode: 3,
+      humidityPercent: 64,
+      uvIndex: 0,
+      precipitationProbabilityPercent: 35,
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('current')).toBe(
+      'temperature_2m,wind_speed_10m,weather_code,relative_humidity_2m,uv_index,precipitation_probability',
+    )
+  })
+
+  describe.each([
+    ['relative_humidity_2m', 'humidityPercent'],
+    ['uv_index', 'uvIndex'],
+    ['precipitation_probability', 'precipitationProbabilityPercent'],
+  ])('when %s is unusable', (field, property) => {
+    it.each([undefined, null, '5'])(`returns found without ${property} for %s`, async (value) => {
+      const current = {
+        temperature_2m: 18.4,
+        relative_humidity_2m: 64,
+        uv_index: 1,
+        precipitation_probability: 35,
+        [field]: value,
+      }
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse({ current })))
+
+      const result = await getTemperatureAt({ name: 'Paris', latitude: 48.85, longitude: 2.35 })
+
+      const others = { humidityPercent: 64, uvIndex: 1, precipitationProbabilityPercent: 35, [property]: undefined }
+      expect(result).toEqual({ status: 'found', place: 'Paris', temperatureC: 18.4, ...others })
+      expect(result).not.toHaveProperty(property)
+    })
+  })
 })
 
 describe('formatResult', () => {
