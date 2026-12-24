@@ -8,9 +8,14 @@
     "needs_info": "factory:needs-info",
     "needs_human": "factory:needs-human",
     "spec_review": "factory:spec-review",
-    "story_review": "factory:story-review"
+    "story_review": "factory:story-review",
+    "ready_to_build": "factory:ready-to-build"
   },
-  "approvers": [],
+  "roles": {
+    "product": [],
+    "coders": []
+  },
+  "critic_rounds": 2,
   "preview_url": "",
   "routing": {
     "low":    { "code": "haiku" },

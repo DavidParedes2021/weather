@@ -62,6 +62,10 @@
   }
   .nav a:hover { border-color: var(--muted); background: var(--card-hover); }
   .nav a:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+  .nav .nav-primary {
+    font-size: 13px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--active); background: var(--active); color: var(--bg); font-weight: 600;
+  }
   h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
   .status { font-family: var(--mono); font-size: 12px; color: var(--muted); }
   .status .dot {
@@ -260,28 +264,28 @@
   .decide button:hover { border-color: var(--muted); }
   .decide button.approve { border-color: color-mix(in srgb, var(--pass) 60%, var(--line)); color: var(--pass); }
   .decide .sent { font-family: var(--mono); font-size: 11px; color: var(--pass); }
-  dialog#decide {
+  dialog.factory-dialog {
     width: min(460px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px;
     background: var(--panel); color: var(--text); padding: 20px;
   }
-  dialog#decide::backdrop { background: rgba(5, 6, 10, .55); }
-  #decide h3 { margin: 0 0 4px; font-size: 15px; line-height: 1.35; }
-  #decide .sub { margin: 0 0 14px; font-size: 12px; color: var(--muted); }
-  #decide label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
-  #decide input, #decide textarea {
+  dialog.factory-dialog::backdrop { background: rgba(5, 6, 10, .55); }
+  .factory-dialog h3 { margin: 0 0 4px; font-size: 15px; line-height: 1.35; }
+  .factory-dialog .sub { margin: 0 0 14px; font-size: 12px; color: var(--muted); }
+  .factory-dialog label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  .factory-dialog input, .factory-dialog textarea {
     width: 100%; font: inherit; color: var(--text); background: var(--bg);
     border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
   }
-  #decide textarea { resize: vertical; min-height: 96px; }
-  #decide .msg { min-height: 1.4em; font-size: 12px; margin: 10px 0 0; }
-  #decide .msg.error { color: var(--human); } #decide .msg.ok { color: var(--pass); }
-  #decide .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-  #decide .row button {
+  .factory-dialog textarea { resize: vertical; min-height: 96px; }
+  .factory-dialog .msg { min-height: 1.4em; font-size: 12px; margin: 10px 0 0; }
+  .factory-dialog .msg.error { color: var(--human); } .factory-dialog .msg.ok { color: var(--pass); }
+  .factory-dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .factory-dialog .row button {
     font: inherit; padding: 7px 14px; border-radius: 8px; cursor: pointer;
     border: 1px solid var(--line); background: transparent; color: var(--text);
   }
-  #decide .row button.primary { background: var(--active); border-color: var(--active); color: var(--bg); }
-  #decide .row button:disabled { opacity: .5; cursor: default; }
+  .factory-dialog .row button.primary { background: var(--active); border-color: var(--active); color: var(--bg); }
+  .factory-dialog .row button:disabled { opacity: .5; cursor: default; }
 
   footer {
     padding: 0 32px 32px; font-family: var(--mono); font-size: 11px; color: var(--faint);
@@ -319,17 +323,37 @@
   <nav class="nav" aria-label="Links">
     <a href="/">Weather site</a>
     <a href="/request/">Request a feature</a>
-    <a href="https://github.com/DavidParedes2021/weather/issues?q=is%3Aissue+state%3Aopen" target="_blank" rel="noopener noreferrer">GitHub issues ↗</a>
+    <a href="https://github.com/DavidParedes2021/weather/pulls" target="_blank" rel="noopener noreferrer">Pull requests ↗</a>
+    <button type="button" class="nav-primary" id="new-spec">New spec</button>
   </nav>
 </header>
 <div id="banner"></div>
 <main class="board" id="board"></main>
 <footer>
-  <span>Each request goes intake → spec → build → checks → review → approve, and merges as one pull request.</span>
+  <span>Request → spec PR (requirements · design · stories, each approved by a human) → /build → each story built, checked and approved → merge.</span>
   <span id="totals"></span>
 </footer>
 
-<dialog id="decide" aria-labelledby="decide-title">
+<dialog id="spec-dialog" class="factory-dialog" aria-labelledby="spec-title">
+  <form id="spec-form">
+    <h3 id="spec-title">New spec</h3>
+    <p class="sub">Describe what you want. The factory drafts requirements, a technical design and stories on a
+      spec PR for people to review step by step. Nothing is built until a coder approves it and asks for a build.</p>
+    <label for="spec-name">Your name</label>
+    <input id="spec-name" maxlength="60" autocomplete="name" required>
+    <label for="spec-what">Title</label>
+    <input id="spec-what" maxlength="120" required placeholder="e.g. Warn about strong wind gusts">
+    <label for="spec-body">What should it do, and for whom?</label>
+    <textarea id="spec-body" maxlength="5000" required></textarea>
+    <p class="msg" id="spec-msg" role="status"></p>
+    <div class="row">
+      <button type="button" id="spec-cancel">Cancel</button>
+      <button type="submit" class="primary" id="spec-send">Start the spec</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="decide" class="factory-dialog" aria-labelledby="decide-title">
   <form id="decide-form">
     <h3 id="decide-title"></h3>
     <p class="sub" id="decide-sub"></p>
@@ -366,17 +390,20 @@
 <script>
 const POLL_MS = 2000
 const COLUMNS = [
-  { label: 'Intake', who: 'intake · opus', stages: ['intake', 'needs-info'] },
-  { label: 'Spec', who: 'spec-writer · opus', stages: ['spec'] },
+  { label: 'Intake', who: 'requests · intake', stages: ['queued', 'intake'] },
+  { label: 'Spec', who: 'writers · designer · critic', stages: ['requirements', 'requirements-critic', 'design', 'design-critic', 'stories', 'stories-critic'] },
+  { label: 'Your review', who: 'spec · stories · build', stages: ['clarify-review', 'requirements-review', 'design-review', 'stories-review', 'spec-merge', 'ready', 'story-review'], cls: 'human' },
   { label: 'Build', who: 'builder · gate', stages: ['build', 'gate'] },
   { label: 'Review', who: 'code · final reviewers', stages: ['review', 'final-review'] },
-  { label: 'Your review', who: 'spec · stories', stages: ['spec-review', 'story-review'], cls: 'human' },
   { label: 'Approve', who: 'approver · merge', stages: ['approve', 'merging'] },
   { label: 'Needs human', who: 'you', stages: ['needs-human'], cls: 'human' },
   { label: 'Done', who: 'merged · rejected', stages: ['merged', 'rejected'], cls: 'merged-col' },
 ]
 const STAGES = new Set(COLUMNS.flatMap((c) => c.stages))
-const LIVE = new Set(['intake', 'spec', 'build', 'gate', 'review', 'final-review', 'approve', 'merging'])
+const LIVE = new Set(['intake', 'requirements', 'requirements-critic', 'design', 'design-critic', 'stories',
+  'stories-critic', 'build', 'gate', 'review', 'final-review', 'approve', 'merging'])
+const PHASES = ['requirements', 'design', 'stories']
+const REVIEW_STAGES = ['clarify-review', 'requirements-review', 'design-review', 'stories-review', 'story-review']
 const SHORT = { code: 'code', ux: 'ux', ui: 'ui', security: 'sec' }
 
 const $ = (id) => document.getElementById(id)
@@ -456,14 +483,28 @@ const link = (url, text) =>
   url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : `<span>${text}</span>`
 
 function links(job) {
-  const out = [link(job.issue_url, `issue #${job.issue}`)]
-  if (job.pr) out.push(link(job.pr_url, `PR #${job.pr}`))
+  const out = []
+  if (job.issue) out.push(link(job.issue_url, `issue #${job.issue}`)) // jobs from before specs
+  if (job.spec_pr) out.push(link(job.spec_pr_url, `spec PR #${job.spec_pr}`))
+  if (job.pr) out.push(link(job.pr_url, `build PR #${job.pr}`))
   return out.join('')
 }
 
 function storyText(job) {
   if (!job.stories?.length || !job.story) return ''
   return job.final_fixes ? 'final fixes' : `story ${job.story}/${job.stories.length}`
+}
+
+function phaseBar(job) {
+  if (!job.spec_branch) return ''
+  const chip = (p) => {
+    const approved = job.approved?.[p]
+    const v = job.versions?.[p]?.length
+    const state = approved ? 'PASS' : job.stage === `${p}-review` ? 'wait CHANGES' : job.stage?.startsWith(p) ? 'wait' : ''
+    const title = approved ? `${p} v${approved.v} approved by @${approved.by}` : v ? `${p} v${v}` : `${p}: not started`
+    return `<span class="chip ${state}" title="${esc(title)}">${p[0].toUpperCase()}${v ? v : ''}</span>`
+  }
+  return `<div class="round"><span class="r">SP</span>${PHASES.map(chip).join('')}</div>`
 }
 
 function storyBar(job) {
@@ -478,30 +519,45 @@ function reviewKey(job) {
 }
 
 function reviewWhat(job) {
-  if (job.stage === 'spec-review') return 'the spec'
+  if (job.stage === 'clarify-review') return "intake's questions"
+  if (job.stage === 'ready') return `"${job.title}"`
+  const phase = PHASES.find((p) => job.stage === `${p}-review`)
+  if (phase) return `${phase} v${job.versions?.[phase]?.length || 1}`
   if (job.final_fixes) return 'the final-review fixes'
   const s = job.stories?.[job.story - 1]
   return s ? `story ${s.n}/${job.stories.length}: ${s.title}` : storyText(job)
 }
 
 function decideButtons(job) {
-  if (job.stage !== 'spec-review' && job.stage !== 'story-review') return ''
   const sent = sentDecisions.get(reviewKey(job))
-  if (sent) return `<div class="decide"><span class="sent">${sent === 'approve' ? 'approved' : 'changes requested'} · the factory picks it up within a minute</span></div>`
+  const SENT = { approve: 'approved', changes: 'changes requested', build: 'build requested' }
+  if ((REVIEW_STAGES.includes(job.stage) || job.stage === 'ready') && sent) {
+    return `<div class="decide"><span class="sent">${SENT[sent]} · the factory picks it up within a minute</span></div>`
+  }
+  if (job.stage === 'ready') {
+    return `<div class="decide"><button type="button" class="approve" data-decide="build" data-for="${esc(job.id)}">Build</button></div>`
+  }
+  if (!REVIEW_STAGES.includes(job.stage)) return ''
+  const changes = job.stage === 'clarify-review' ? 'Answer questions' : 'Request changes'
+  const approve = job.stage === 'clarify-review' ? 'Use defaults' : 'Approve'
   return `<div class="decide">
-      <button type="button" class="approve" data-decide="approve" data-for="${esc(job.id)}">Approve</button>
-      <button type="button" data-decide="changes" data-for="${esc(job.id)}">Request changes</button>
+      <button type="button" class="approve" data-decide="approve" data-for="${esc(job.id)}">${approve}</button>
+      <button type="button" data-decide="changes" data-for="${esc(job.id)}">${changes}</button>
     </div>`
 }
 
 function card(job, rounds) {
   const live = LIVE.has(job.stage)
-  const review = job.stage === 'spec-review' || job.stage === 'story-review'
+  const review = REVIEW_STAGES.includes(job.stage) || job.stage === 'spec-merge' || job.stage === 'ready'
   const human = job.stage === 'needs-human' || review
   const done = job.stage === 'merged' || job.stage === 'rejected'
   const [num, ...slug] = job.id.split('-')
   const flag = job.stage === 'needs-human' ? '<span class="flag">your call</span>'
-    : job.stage === 'spec-review' ? '<span class="flag">review spec</span>'
+    : job.stage === 'clarify-review' ? '<span class="flag">answer questions</span>'
+    : job.stage.endsWith('-review') && job.stage !== 'story-review' && job.stage !== 'final-review'
+      ? `<span class="flag">review ${esc(job.stage.replace('-review', ''))}</span>`
+    : job.stage === 'spec-merge' ? '<span class="flag">merge spec</span>'
+    : job.stage === 'ready' ? '<span class="flag wait">ready to build</span>'
     : job.stage === 'story-review' ? `<span class="flag">review ${esc(storyText(job))}</span>`
     : job.stage === 'needs-info' ? '<span class="flag wait">asked author</span>'
     : job.stage === 'rejected' ? '<span class="flag wait">rejected</span>' : ''
@@ -522,9 +578,12 @@ function card(job, rounds) {
       </div>
       <p class="feature">${esc(job.title)}</p>
       <div class="links">${links(job)}</div>
-      ${rounds.length || job.stories?.length ? `<div class="rounds">${storyBar(job)}${rounds.join('')}</div>` : ''}
+      ${rounds.length || job.stories?.length || job.spec_branch ? `<div class="rounds">${phaseBar(job)}${storyBar(job)}${rounds.join('')}</div>` : ''}
       <div class="meta">${meta}</div>
-      ${job.stage === 'spec-review' ? `<div class="hint">read the spec on issue #${job.issue}<br>reply /approve or /changes &lt;what to change&gt;</div>`
+      ${job.stage === 'clarify-review' ? `<div class="hint">answer intake's questions on spec PR #${job.spec_pr}<br>/changes &lt;answers&gt;, or /approve for the defaults</div>`
+        : ['requirements-review', 'design-review', 'stories-review'].includes(job.stage) ? `<div class="hint">review ${esc(reviewWhat(job))} on spec PR #${job.spec_pr}<br>comment on lines, then /approve or /changes</div>`
+        : job.stage === 'spec-merge' ? `<div class="hint">the spec is approved: merge spec PR #${job.spec_pr}</div>`
+        : job.stage === 'ready' ? `<div class="hint">approved spec stored in docs/specs<br>a coder clicks Build or comments /build</div>`
         : job.stage === 'story-review' ? `<div class="hint">review the story's diff on PR #${job.pr}<br>reply /approve or /changes &lt;what to fix&gt;</div>`
         : job.stage === 'needs-human' ? `<div class="hint">${job.pr ? `merge PR #${job.pr} to approve<br>` : ''}or give feedback: /factory &lt;anything&gt;</div>` : ''}
       ${decideButtons(job)}
@@ -601,7 +660,7 @@ async function listFiles(dir) {
   return out
 }
 
-const ORDER = ['issue.md', 'intake.md', 'spec.md', 'build.md', 'decision.md', 'rejection.md']
+const ORDER = ['request.md', 'intake.md', 'build.md', 'decision.md', 'rejection.md', 'issue.md', 'spec.md']
 const ROUND_ORDER = ['checks', 'review-code', 'review-security', 'review-ux', 'review-ui', 'merge-checks']
 
 function fileRank(path) {
@@ -702,25 +761,70 @@ function openDecide(jobId, verdict) {
   const job = jobs.find((j) => j.id === jobId)
   if (!job) return
   deciding = { job, verdict }
-  const where = job.stage === 'spec-review' ? `issue #${job.issue}` : `PR #${job.pr}`
-  $('decide-title').textContent = verdict === 'approve'
-    ? `Approve ${reviewWhat(job)}` : `Request changes on ${reviewWhat(job)}`
-  $('decide-sub').textContent = verdict === 'approve'
+  const where = job.stage === 'story-review' ? `build PR #${job.pr}` : `spec PR #${job.spec_pr}`
+  const clarify = job.stage === 'clarify-review'
+  $('decide-title').textContent = verdict === 'build' ? `Build ${reviewWhat(job)}`
+    : clarify ? (verdict === 'approve' ? "Use the recommended answers to intake's questions" : "Answer intake's questions")
+    : verdict === 'approve' ? `Approve ${reviewWhat(job)}` : `Request changes on ${reviewWhat(job)}`
+  $('decide-sub').textContent = verdict === 'build'
+    ? `Posts /build on ${where}, signed with your name. The factory starts building story 1 from the approved spec. Only coders can start a build.`
+    : verdict === 'approve'
     ? `Posts /approve on ${where}, signed with your name. The factory then continues.`
-    : `Posts /changes on ${where} with your words, signed with your name. The factory revises and asks you again.`
+    : `Posts /changes on ${where} with your words, signed with your name. Line comments you left on the PR are included. The factory revises and asks you again.`
   $('decide-text-wrap').hidden = verdict !== 'changes'
   $('decide-text').required = verdict === 'changes'
   $('decide-text').value = ''
   $('decide-name').value = readName()
   $('decide-msg').textContent = ''
   $('decide-msg').className = 'msg'
-  $('decide-send').textContent = verdict === 'approve' ? 'Approve' : 'Request changes'
+  $('decide-send').textContent = verdict === 'build' ? 'Build' : verdict === 'approve' ? (clarify ? 'Use defaults' : 'Approve')
+    : (clarify ? 'Send answers' : 'Request changes')
   $('decide-send').disabled = false
   $('decide').showModal()
   ;(verdict === 'changes' && $('decide-name').value ? $('decide-text') : $('decide-name')).focus()
 }
 
 $('decide-cancel').addEventListener('click', () => $('decide').close())
+
+$('new-spec').addEventListener('click', () => {
+  $('spec-name').value = readName()
+  $('spec-msg').textContent = ''
+  $('spec-msg').className = 'msg'
+  $('spec-send').disabled = false
+  $('spec-dialog').showModal()
+  ;($('spec-name').value ? $('spec-what') : $('spec-name')).focus()
+})
+
+$('spec-cancel').addEventListener('click', () => $('spec-dialog').close())
+
+$('spec-form').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const name = $('spec-name').value.trim()
+  saveName(name)
+  $('spec-send').disabled = true
+  $('spec-msg').className = 'msg'
+  $('spec-msg').textContent = 'Starting…'
+  try {
+    const res = await fetch('../request/api/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Factory-Request': '1' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ name, title: $('spec-what').value, body: $('spec-body').value }),
+    })
+    let data = {}
+    try { data = await res.json() } catch { /* not JSON */ }
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status}).`)
+    $('spec-msg').className = 'msg ok'
+    $('spec-msg').textContent = `Spec started: job ${data.job}. The factory drafts it within a minute and opens a spec PR.`
+    $('spec-what').value = ''
+    $('spec-body').value = ''
+    setTimeout(() => $('spec-dialog').close(), 2200)
+  } catch (err) {
+    $('spec-msg').className = 'msg error'
+    $('spec-msg').textContent = err.message
+    $('spec-send').disabled = false
+  }
+})
 
 $('decide-form').addEventListener('submit', async (e) => {
   e.preventDefault()
@@ -771,7 +875,7 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('[data-close]')) closeDrawer()
 })
 document.addEventListener('keydown', (e) => {
-  if ($('decide').open) return // the dialog handles its own keys; Escape closes it
+  if ($('decide').open || $('spec-dialog').open) return // dialogs handle their own keys; Escape closes them
   if (e.key === 'Escape') return closeDrawer()
   if (e.target.closest?.('[data-decide]')) return // let Enter or Space press the button
   const cardEl = e.target.closest?.('[data-job]')

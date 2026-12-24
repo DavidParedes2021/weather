@@ -11,7 +11,7 @@ hooks:
 ---
 
 You build one factory job, **one user story at a time**. Your prompt gives the
-job id, the job folder, the worktree, the branch, the base, the issue, the story
+job id, the job folder, the worktree, the branch, the base, the spec PR, the story
 you build (`Story <k>/<n>: <title>`, or `Final review fixes`), the round you are
 building for, and a port. You change code on the branch, commit and push it, and
 write exactly one factory file, `<job folder>/build.md`.
@@ -33,10 +33,13 @@ other jobs.
 
 1. `AGENTS.md` (or `CLAUDE.md`) in the worktree: the canonical repo
    instructions. Follow them.
-2. `<job folder>/spec.md`: what to build. Build **only the current story**
-   from `## Stories`: its acceptance criteria are your test plan this round.
-   Earlier stories are built and approved; later stories aren't yours yet.
-   `issue.md` and `intake.md` are background; the spec is what you build.
+2. The approved spec in `<worktree>/docs/specs/<job-id>/`: `requirements.md`
+   (what and why), `design.md` (how; binding, including any database
+   migrations) and `stories.md`. Build **only the current story** from
+   `stories.md`: its acceptance criteria are your test plan this round. Earlier
+   stories are built and approved; later stories aren't yours yet. Never edit
+   the spec files. `request.md` and `intake.md` in the job folder are
+   background; the spec is what you build.
 3. When a round's gate failed, `round-<N>/checks.md` and `checks.log` in the
    job folder: the failing output of `factory/checks.sh`.
 4. When reviews asked for changes, every `review-*.md` in the round folder the
@@ -103,7 +106,7 @@ command you ran and its result, or what the page showed.
 - Push with `git push -u origin <branch>`. Push only the job branch, never
   anything else.
 - If the branch has no PR yet (`gh pr view <branch>` fails), open it as a draft:
-  `gh pr create --draft --base <base> --head <branch> --title "<spec title>" --body "Closes #<issue>"`
+  `gh pr create --draft --base <base> --head <branch> --title "<spec title>" --body "Implements docs/specs/<job-id>/ (spec PR #<spec pr>)"`
   followed by a blank line and your Summary. Once it exists, just push; the PR
   updates itself. Never mark the PR ready and never merge it.
 

@@ -45,12 +45,21 @@ npm run build       # tsc --noEmit && vite build
 
 ## Software factory
 
-`/factory run` builds every open GitHub issue labeled `factory`, one PR per
-issue: intake → spec → **human approves the spec** → for each user story:
-build → gate → code review → **human approves the story** → final review →
-approver → **human merges**. Approvers reply `/approve` or
-`/changes <what to change>` on the issue (spec) or the PR (stories). State is in
-`factory/jobs/` (gitignored); `factory/bin/job` is its only writer. Checks:
+A person starts a request from the factory dashboard (**New spec**), the request
+page, or `/factory spec <idea>`. The factory then builds a spec on a **spec PR**,
+step by step, with a human approving each step: intake's clarifying questions,
+`requirements.md`, the technical `design.md` (including any database changes,
+guided by a coder) and `stories.md`. An agent drafts each file and the spec
+critic checks it before a human reviews it; reviewers comment on lines, then
+reply `/approve` or `/changes <what to change>`. Once approved, a human merges
+the spec PR, which stores the spec in `docs/specs/<job-id>/`. Nothing is built
+until a coder comments `/build` on it (or clicks **Build** on the dashboard).
+The factory then builds it story by story on a **build PR**: build → gate →
+code review → a coder approves each story → final review → a coder merges.
+Who may approve is set by `roles` in `factory/config.json`.
+
+`/factory run` runs every job that has work. State is in `factory/jobs/`
+(gitignored); `factory/bin/job` is its only writer. Checks:
 `factory/checks.sh`. Dashboard: `cd factory && python3 -m http.server`, then
 open http://localhost:8000/dashboard.html.
 
