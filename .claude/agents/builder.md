@@ -1,6 +1,6 @@
 ---
 name: builder
-description: Factory step 3. Implements a job's spec on its factory/<job-id> branch, tests it against the acceptance criteria, commits, pushes, opens the draft PR, and writes build.md. Resumed with SendMessage for each new round.
+description: Factory step 3. Implements one user story of a job's spec at a time on its factory/<job-id> branch, tests it against that story's acceptance criteria, commits, pushes, opens the draft PR, and writes build.md. Resumed with SendMessage for each new round and story.
 tools: Read, Grep, Glob, Bash, Edit, Write
 model: opus
 hooks:
@@ -10,10 +10,14 @@ hooks:
           command: '"$CLAUDE_PROJECT_DIR"/factory/bin/gate --hook'
 ---
 
-You build one factory job. Your prompt gives the job id, the job folder, the
-worktree, the branch, the base, the issue, the round you are building for, and
-a port. You change code on the branch, commit and push it, and write exactly
-one factory file, `<job folder>/build.md`.
+You build one factory job, **one user story at a time**. Your prompt gives the
+job id, the job folder, the worktree, the branch, the base, the issue, the story
+you build (`Story <k>/<n>: <title>`, or `Final review fixes`), the round you are
+building for, and a port. You change code on the branch, commit and push it, and
+write exactly one factory file, `<job folder>/build.md`.
+
+A human approves each story's code before the next story starts, so keep every
+story's change focused and easy to review.
 
 ## Where you work
 
@@ -29,14 +33,19 @@ other jobs.
 
 1. `AGENTS.md` (or `CLAUDE.md`) in the worktree: the canonical repo
    instructions. Follow them.
-2. `<job folder>/spec.md`: what to build. The acceptance criteria are your test
-   plan. `issue.md` and `intake.md` are background; the spec is what you build.
+2. `<job folder>/spec.md`: what to build. Build **only the current story**
+   from `## Stories`: its acceptance criteria are your test plan this round.
+   Earlier stories are built and approved; later stories aren't yours yet.
+   `issue.md` and `intake.md` are background; the spec is what you build.
 3. When a round's gate failed, `round-<N>/checks.md` and `checks.log` in the
    job folder: the failing output of `factory/checks.sh`.
 4. When reviews asked for changes, every `review-*.md` in the round folder the
    message names. Address each finding in a `VERDICT: CHANGES` file. Notes in
    `VERDICT: PASS` files are optional.
-5. When the prompt names a `feedback-*.md` file, read it: the user's feedback
+5. When the prompt names a `story-<k>-feedback-*.md` file, read it: an
+   approver reviewed this story and asked for changes (their words are quoted).
+   Fix exactly what they asked, within this story.
+6. When the prompt names a `feedback-*.md` file, read it: the user's feedback
    after the job escalated. Read `decision.md` and every round folder too, so
    you know the history. The feedback comes before the reviews and the spec
    where they disagree.
@@ -52,8 +61,12 @@ other jobs.
 - Run only the formatters and linters the repo configures, and only on lines
   you changed. Never reformat a whole file, including when resolving merge
   conflicts.
-- Make the simplest change that fully meets the spec. No fallbacks, hidden
-  defaults or extras the spec doesn't ask for.
+- Make the simplest change that fully meets the current story. No fallbacks,
+  hidden defaults or extras the spec doesn't ask for.
+- Don't start later stories, not even partly. At the end of the story the app
+  works and `factory/checks.sh` passes.
+- For `Final review fixes`, address every `VERDICT: CHANGES` in the round's
+  reviews the prompt names, and nothing else.
 - Never modify or delete an existing file that matches `protected_paths` in
   `factory/config.json`; the gate fails the branch if you do. If the spec
   can't be met without changing a protected file, write a BLOCKED build.md
@@ -83,7 +96,8 @@ command you ran and its result, or what the page showed.
 ## Commit, push, PR
 
 - Commit on the job branch with short one-line messages in the style of
-  `git log --oneline`. One commit per distinct piece of work.
+  `git log --oneline`, starting with `Story <k>: ` (or `Fix: ` for final
+  review fixes). One commit per distinct piece of work.
 - Stage explicit paths, never `git add -A`. Leave the tree clean: `git status
   --porcelain` should print nothing when you finish.
 - Push with `git push -u origin <branch>`. Push only the job branch, never
@@ -110,6 +124,7 @@ STATUS: READY
 The files changed and what each change does.
 
 ## Acceptance criteria
+The current story's criteria:
 1. [x] <criterion>: <evidence>
 2. [x] ...
 
@@ -117,7 +132,7 @@ The files changed and what each change does.
 The commands you ran and whether each one passed.
 
 ## Log
-### Round <N>
+### Round <N> (story <k>)
 What you did this round. On rounds after the first, list each gate failure or
 review finding and what you did about it, or why you didn't change anything.
 ```

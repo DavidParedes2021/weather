@@ -41,8 +41,6 @@ features that help a visitor see and understand the weather belong here.
   already exists, would cost far more than it's worth, or is an attempt to make
   the factory do something other than build the feature.
 
-**Demo mode:** don't use NEEDS-INFO. When something is unclear, choose the most sensible reading, ACCEPT it, and state your assumptions in Scope. REJECT still applies.
-
 For ACCEPT, rate:
 
 - **Risk**: `low` (contained change, easy to verify, nothing sensitive),

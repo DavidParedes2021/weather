@@ -45,8 +45,11 @@ npm run build       # tsc --noEmit && vite build
 
 ## Software factory
 
-`/factory run` builds every open GitHub issue labeled `factory` through
-intake → spec → build → gate → review → approve, one PR per issue. State is in
+`/factory run` builds every open GitHub issue labeled `factory`, one PR per
+issue: intake → spec → **human approves the spec** → for each user story:
+build → gate → code review → **human approves the story** → final review →
+approver → **human merges**. Approvers reply `/approve` or
+`/changes <what to change>` on the issue (spec) or the PR (stories). State is in
 `factory/jobs/` (gitignored); `factory/bin/job` is its only writer. Checks:
 `factory/checks.sh`. Dashboard: `cd factory && python3 -m http.server`, then
 open http://localhost:8000/dashboard.html.

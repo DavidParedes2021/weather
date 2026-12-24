@@ -10,6 +10,7 @@ Usage:
   job queue                      what /factory run should do with each labeled issue
   job create <issue>             new job for an open `factory` issue; prints the job id
   job advance <job> <stage>      move a job to <stage>, or refuse
+  job decide <job>               spec-review or story-review → apply the approver's /approve or /changes
   job merge <job>                APPROVE → sync with the base branch, gate, merge the PR
   job feedback <job>             needs-human → build, with your feedback (stdin) as feedback-<k>.md
   job reject <job>               needs-info or needs-human → rejected, with your reason (stdin) as rejection.md
@@ -38,13 +39,20 @@ LABELS = CONFIG["labels"]
 BASE = CONFIG["base_branch"]
 MARKER = "<!-- factory -->"
 
+# A job is built one user story at a time. A human approves the spec and its
+# story breakdown (spec-review), then each finished story (story-review), and
+# finally merges the PR. Between those gates the build, gate and code review
+# loop runs on its own.
 TRANSITIONS = {
     "intake": {"needs-info", "rejected", "spec"},
     "needs-info": {"intake", "rejected"},
-    "spec": {"build"},
+    "spec": {"spec-review"},
+    "spec-review": {"spec", "build", "rejected"},
     "build": {"gate", "needs-human"},
     "gate": {"review", "build", "needs-human"},
-    "review": {"approve", "build", "needs-human"},
+    "review": {"story-review", "build", "needs-human"},
+    "story-review": {"build", "final-review", "rejected"},
+    "final-review": {"approve", "build"},
     "approve": {"merging", "needs-human"},
     "merging": {"needs-human"},
     "needs-human": {"build", "rejected"},
@@ -52,8 +60,15 @@ TRANSITIONS = {
 TERMINAL = {"merged", "rejected"}
 # Any unfinished job can move to merged once its PR is merged on GitHub,
 # whether the factory merged it or a person did mid-round.
-WAITING = {"needs-info", "needs-human"}
+WAITING = {"needs-info", "needs-human", "spec-review", "story-review"}
+HUMAN_REVIEW = {"spec-review", "story-review"}
 CONCURRENCY = CONFIG["concurrency"]
+WAIT_LABELS = {
+    "needs-info": LABELS["needs_info"],
+    "needs-human": LABELS["needs_human"],
+    "spec-review": LABELS.get("spec_review", "factory:spec-review"),
+    "story-review": LABELS.get("story_review", "factory:story-review"),
+}
 
 
 class Refused(Exception):
@@ -178,6 +193,40 @@ def reviewers(job):
     return list(job["agents"]["reviewers"])
 
 
+def review_set(job):
+    """The reviewers of the current review: the code reviewer after each story,
+    the other routed reviewers once at the end (final-review)."""
+    return job["review_set"] if job.get("review_set") is not None else reviewers(job)
+
+
+def current_story(job):
+    return job["stories"][job["story"] - 1]
+
+
+def story_label(job):
+    if job.get("final_fixes"):
+        return "the fixes after the final review"
+    s = current_story(job)
+    return f"story {s['n']}/{len(job['stories'])}: {s['title']}"
+
+
+def repo_url(job):
+    return job["issue_url"].rsplit("/issues/", 1)[0]
+
+
+def parse_stories(spec_path):
+    """`### Story <n>: <title>` headings under `## Stories`, numbered 1, 2, 3…"""
+    body = section(spec_path, "Stories") or ""
+    found = re.findall(r"^### Story (\d+):\s*(.+?)\s*$", body, re.M)
+    require(found, "spec.md has no `## Stories` section with `### Story 1: <title>` headings")
+    stories = []
+    for i, (n, title) in enumerate(found, 1):
+        require(int(n) == i, f"spec.md's stories must be numbered 1, 2, 3… in order; Story {n} is number {i}")
+        stories.append({"n": i, "title": title, "status": "pending", "base": None, "commit": None,
+                        "approved_by": None, "approved_at": None})
+    return stories
+
+
 # ---- Issue → issue.md ------------------------------------------------------
 
 
@@ -218,16 +267,56 @@ def write_issue_md(job):
     return issue
 
 
+def approvers(issue_author):
+    """Who may answer the factory: the issue's author, the operator, and config.json `approvers`."""
+    return {issue_author, operator(), *CONFIG.get("approvers", [])}
+
+
 def replied_since_question(issue):
-    """True when the author or operator commented after the factory's last comment."""
+    """True when an approver commented after the factory's last comment."""
     last_factory = None
     replied = False
     for c in issue["comments"]:
         if c["body"].startswith(MARKER):
             last_factory, replied = c["createdAt"], False
-        elif last_factory and c["author"]["login"] in {issue["author"]["login"], operator()}:
+        elif last_factory and c["author"]["login"] in approvers(issue["author"]["login"]):
             replied = True
     return replied
+
+
+COMMAND = re.compile(r"\s*/(approve|changes)\b[ \t]*(.*)", re.S | re.I)
+
+
+def human_decision(job):
+    """The first `/approve` or `/changes <text>` from an approver since the factory's
+    last comment: on the issue during spec-review, on the PR during story-review,
+    where GitHub's Approve and Request changes reviews count too. None until then."""
+    issue = fetch_issue(job["issue"])
+    events = [(c["createdAt"], c["author"]["login"], c["body"]) for c in issue["comments"]]
+    if job["stage"] == "story-review":
+        pr = gh_json("pr", "view", str(job["pr"]), "--json", "comments,reviews")
+        events = [(c["createdAt"], c["author"]["login"], c["body"]) for c in pr["comments"]]
+        for r in pr.get("reviews") or []:
+            prefix = {"APPROVED": "/approve ", "CHANGES_REQUESTED": "/changes "}.get(r["state"], "")
+            events.append((r["submittedAt"], r["author"]["login"], prefix + (r.get("body") or "")))
+    events.sort()
+    since = max((at for at, _, body in events if body.startswith(MARKER)), default=None)
+    if since is None:
+        return None
+    allowed = approvers(issue["author"]["login"])
+    for at, who, body in events:
+        m = COMMAND.match(body)
+        if at > since and who in allowed and not body.startswith(MARKER) and m:
+            return {"verdict": m.group(1).lower(), "text": m.group(2).strip(), "by": who, "at": at}
+    return None
+
+
+def decision_target(job, dec):
+    """Where an approver's decision sends a job in spec-review or story-review."""
+    if job["stage"] == "spec-review":
+        return "build" if dec["verdict"] == "approve" else "spec"
+    last = job.get("final_fixes") or job["story"] == len(job["stories"])
+    return "final-review" if dec["verdict"] == "approve" and last else "build"
 
 
 def comment(kind, number, body):
@@ -327,9 +416,10 @@ def sync(job):
         rd = round_dir(job)
         gate = header(rd / "checks.md").get("GATE") if (rd / "checks.md").exists() else None
         job["gate"] = gate
-        if job["agents"] and job["stage"] in {"review", "approve", "merging", "merged", "needs-human"}:
+        if job["agents"] and job["stage"] in {"review", "story-review", "final-review",
+                                              "approve", "merging", "merged", "needs-human"}:
             job["reviews"] = {}
-            for r in reviewers(job):
+            for r in review_set(job):
                 line = first_line(rd / f"review-{r}.md")
                 m = re.fullmatch(r"VERDICT:\s*(PASS|CHANGES)", line or "")
                 job["reviews"][r] = m.group(1) if m else ("pending" if line is None else "invalid")
@@ -360,7 +450,7 @@ def pr_state(job):
 
 def check_reviews_done(job):
     rd = round_dir(job)
-    missing = [r for r in reviewers(job) if not (rd / f"review-{r}.md").exists()]
+    missing = [r for r in review_set(job) if not (rd / f"review-{r}.md").exists()]
     require(not missing, f"round {job['round']} is missing reviews from: {', '.join(missing)}")
     bad = [r for r, v in job["reviews"].items() if v not in {"PASS", "CHANGES"}]
     require(not bad, f"first line isn't a verdict in review-{bad[0]}.md" if bad else "")
@@ -373,6 +463,28 @@ def next_round(job):
     job["reviews"] = {}
 
 
+def fresh_rounds(job):
+    """Start a round with a new budget of max_rounds: a new story, or a human's /changes."""
+    job["round_limit"] = job["round"] + CONFIG["max_rounds"]
+    next_round(job)
+
+
+def start_story(job, k):
+    job["story"] = k
+    s = current_story(job)
+    s["status"] = "building"
+    s["base"] = git(job, "rev-parse", "HEAD").stdout.strip()
+
+
+def save_feedback(job, name, dec, about):
+    d = job_dir(job["id"])
+    k = len(list(d.glob(f"{name}-*.md"))) + 1
+    path = d / f"{name}-{k}.md"
+    path.write_text(f"# Feedback {k} on {about}\n\nFrom @{dec['by']} (an approver), {dec['at']}. "
+                    f"Their words, quoted:\n\n{quote(dec['text'] or '(no details given)')}\n")
+    return path.name
+
+
 def advance(job, stage):
     old = job["stage"]
     require(stage in TRANSITIONS.get(old, set()) or (stage == "merged" and old not in TERMINAL),
@@ -383,15 +495,14 @@ def advance(job, stage):
 
     if stage == "merged":
         require(job["pr"] and pr_state(job) == "MERGED", "the PR isn't merged")
-        if old == "needs-human":
-            label("issue", job["issue"], remove=LABELS["needs_human"])
+        if old in WAITING:
+            label("issue", job["issue"], remove=WAIT_LABELS[old])
 
     elif stage == "rejected" and old in WAITING:
         require((d / "rejection.md").exists(), "use `job reject` to reject a waiting job")
         reason = (d / "rejection.md").read_text().split("\n", 1)[1].strip()
         comment("issue", job["issue"], f"### Factory: rejected\n\n{reason}")
-        waiting = LABELS["needs_info"] if old == "needs-info" else LABELS["needs_human"]
-        label("issue", job["issue"], remove=f"{LABELS['queue']},{waiting}")
+        label("issue", job["issue"], remove=f"{LABELS['queue']},{WAIT_LABELS[old]}")
         if job["pr"]:
             gh("pr", "close", str(job["pr"]))
             run(["git", "push", "origin", "--delete", job["branch"]], check=False)
@@ -422,9 +533,32 @@ def advance(job, stage):
         write_issue_md(job)
         label("issue", job["issue"], remove=LABELS["needs_info"])
 
-    elif old == "spec":
+    elif old == "spec":  # → spec-review
         require((d / "spec.md").exists(), "spec.md doesn't exist")
-        next_round(job)
+        job["stories"] = parse_stories(d / "spec.md")
+        spec = (d / "spec.md").read_text()
+        if len(spec) > 60000:
+            spec = spec[:60000] + "\n\n…(truncated: read the rest on the factory dashboard)"
+        n = len(job["stories"])
+        comment("issue", job["issue"],
+                f"### Factory spec: ready for your review ({n} {'story' if n == 1 else 'stories'})\n\n"
+                "Reply **`/approve`** to start building story 1, or **`/changes <what to change>`** "
+                "and the spec will be revised.\n\n---\n\n" + spec)
+        label("issue", job["issue"], add=WAIT_LABELS["spec-review"])
+
+    elif old == "spec-review":
+        dec = human_decision(job)
+        require(dec, "no /approve or /changes from an approver since the spec was posted")
+        require(stage == decision_target(job, dec),
+                f"@{dec['by']} replied /{dec['verdict']}: go to {decision_target(job, dec)}")
+        require_slot(job["id"])
+        label("issue", job["issue"], remove=WAIT_LABELS["spec-review"])
+        if stage == "spec":
+            save_feedback(job, "spec-feedback", dec, "spec.md")
+        else:
+            job.setdefault("approvals", []).append({"what": "spec", "by": dec["by"], "at": dec["at"]})
+            start_story(job, 1)
+            fresh_rounds(job)
 
     elif old == "build" and stage == "gate":
         status = first_line(d / "build.md")
@@ -455,7 +589,8 @@ def advance(job, stage):
                 "checks.md was written for another commit; run the gate again")
         if stage == "review":
             require(h.get("GATE") == "PASS", "the gate didn't pass")
-            job["reviews"] = {r: "pending" for r in reviewers(job)}
+            job["review_set"] = ["code"] if "code" in reviewers(job) else reviewers(job)
+            job["reviews"] = {r: "pending" for r in job["review_set"]}
         else:
             require(h.get("GATE") == "FAIL", "the gate passed")
             last = job["round"] >= job["round_limit"]
@@ -470,8 +605,23 @@ def advance(job, stage):
     elif old == "review":
         check_reviews_done(job)
         changes = [r for r, v in job["reviews"].items() if v == "CHANGES"]
-        if stage == "approve":
+        if stage == "story-review":
             require(not changes, f"reviews want CHANGES: {', '.join(changes)}")
+            s = current_story(job)
+            head = git(job, "rev-parse", "HEAD").stdout.strip()
+            s["commit"], s["status"] = head, "review"
+            last = job.get("final_fixes") or s["n"] == len(job["stories"])
+            then = "the final review" if last else f"story {s['n'] + 1}"
+            lines = [f"### Factory: {story_label(job)[0].upper() + story_label(job)[1:]} is ready for your review",
+                     "",
+                     f"- **Diff for this step only:** {repo_url(job)}/compare/{s['base']}...{head}",
+                     f"- Checks: PASS · Code review: PASS (round {job['round']})"]
+            if CONFIG.get("preview_url"):
+                lines.append(f"- Preview: {CONFIG['preview_url'].format(job=job['id'])}")
+            lines += ["", f"Reply **`/approve`** to continue with {then}, or **`/changes <what to fix>`**. "
+                          "GitHub's Approve and Request changes reviews work too."]
+            comment("pr", job["pr"], "\n".join(lines))
+            label("issue", job["issue"], add=WAIT_LABELS["story-review"])
         else:
             require(changes, "every review passed")
             last = job["round"] >= job["round_limit"]
@@ -482,6 +632,41 @@ def advance(job, stage):
                               f"from: {', '.join(changes)}.")
             else:
                 next_round(job)
+
+    elif old == "story-review":
+        dec = human_decision(job)
+        require(dec, "no /approve or /changes from an approver since the story was posted")
+        require(stage == decision_target(job, dec),
+                f"@{dec['by']} replied /{dec['verdict']}: go to {decision_target(job, dec)}")
+        require_slot(job["id"])
+        label("issue", job["issue"], remove=WAIT_LABELS["story-review"])
+        s = current_story(job)
+        if dec["verdict"] == "changes":
+            save_feedback(job, f"story-{s['n']}-feedback", dec, story_label(job))
+            s["status"] = "building"
+            fresh_rounds(job)
+        else:
+            job.setdefault("approvals", []).append({
+                "what": "final fixes" if job.get("final_fixes") else f"story {s['n']}",
+                "by": dec["by"], "at": dec["at"], "commit": s["commit"]})
+            s["status"], s["approved_by"], s["approved_at"] = "approved", dec["by"], dec["at"]
+            if stage == "build":
+                start_story(job, s["n"] + 1)
+                fresh_rounds(job)
+            else:
+                job["final_fixes"] = False
+                job["review_set"] = [r for r in reviewers(job) if r != "code"]
+                job["reviews"] = {r: "pending" for r in job["review_set"]}
+
+    elif old == "final-review":
+        check_reviews_done(job)
+        changes = [r for r, v in job["reviews"].items() if v == "CHANGES"]
+        if stage == "approve":
+            require(not changes, f"reviews want CHANGES: {', '.join(changes)}")
+        else:
+            require(changes, "every review passed")
+            job["final_fixes"] = True
+            fresh_rounds(job)
 
     elif old == "approve":
         want = "APPROVE" if stage == "merging" else "ESCALATE"
@@ -546,7 +731,8 @@ def cmd_create(number):
         "branch": f"factory/{job_id}",
         "worktree": str(REPO / ".worktrees" / job_id),
         "stage": "intake", "round": 0, "round_limit": CONFIG["max_rounds"],
-        "intake": None, "agents": None, "gate": None, "reviews": {},
+        "intake": None, "agents": None, "gate": None, "reviews": {}, "review_set": None,
+        "stories": [], "story": 0, "final_fixes": False, "approvals": [],
         "cost_usd": 0.0, "started": now(), "ended": None,
     }
     write_issue_md(job)
@@ -576,6 +762,16 @@ def cmd_queue():
                 replied_rows.append(("resume", n, j["id"], j["stage"], "author replied"))
             else:
                 other_rows.append(("wait", n, j["id"], j["stage"], "waiting for the author"))
+        elif j["stage"] in HUMAN_REVIEW:
+            dec = human_decision(j)
+            if dec:
+                replied_rows.append(("resume", n, j["id"], j["stage"],
+                                     f"/{dec['verdict']} from @{dec['by']} → {decision_target(j, dec)}"))
+            else:
+                what, where = (("the spec", f"issue #{n}") if j["stage"] == "spec-review"
+                               else (story_label(j), f"PR #{j['pr']}"))
+                other_rows.append(("wait", n, j["id"], j["stage"],
+                                   f"waiting for /approve or /changes on {what} ({where})"))
         elif j["stage"] == "needs-human":
             other_rows.append(("wait", n, j["id"], j["stage"], f"merge PR #{j['pr']}, or give feedback"
                                if j["pr"] else "give feedback"))
@@ -639,6 +835,18 @@ def cmd_merge(job):
     print(f"{job['id']}: merged PR #{job['pr']}")
 
 
+def cmd_decide(job):
+    if job["stage"] not in HUMAN_REVIEW:
+        die(f"{job['id']} is in {job['stage']}, not spec-review or story-review")
+    dec = human_decision(job)
+    if not dec:
+        die(f"{job['id']}: no /approve or /changes from an approver yet")
+    job = advance(sync(job), decision_target(job, dec))
+    save(sync(job))
+    story = f", story {job['story']}/{len(job['stories'])}" if job.get("story") else ""
+    print(f"{job['id']}: {job['stage']} (round {job['round']}{story}) after /{dec['verdict']} from @{dec['by']}")
+
+
 def cmd_feedback(job, text):
     if job["stage"] != "needs-human":
         die(f"{job['id']} is in {job['stage']}, not needs-human")
@@ -677,10 +885,11 @@ def elapsed(job):
 
 def cmd_summary(args):
     jobs = [resolve(a) for a in args] if args else all_jobs()
-    rows = [("job", "issue", "stage", "round", "pr", "cost", "time")]
+    rows = [("job", "issue", "stage", "story", "round", "pr", "cost", "time")]
     for j in jobs:
         sync(j)  # for display only; the orchestrator owns the saved state
-        rows.append((j["id"], f"#{j['issue']}", j["stage"], str(j["round"]),
+        story = f"{j['story']}/{len(j['stories'])}" if j.get("story") else "-"
+        rows.append((j["id"], f"#{j['issue']}", j["stage"], story, str(j["round"]),
                      f"#{j['pr']}" if j["pr"] else "-", f"${j['cost_usd']:.2f}", elapsed(j)))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
@@ -702,6 +911,8 @@ def main(argv):
             job = advance(sync(resolve(args[0])), args[1])
             save(sync(job))
             print(f"{job['id']}: {job['stage']} (round {job['round']})")
+        elif cmd == "decide" and len(args) == 1:
+            cmd_decide(resolve(args[0]))
         elif cmd == "merge" and len(args) == 1:
             cmd_merge(resolve(args[0]))
         elif cmd == "feedback" and len(args) == 1:
