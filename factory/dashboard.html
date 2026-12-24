@@ -251,6 +251,38 @@
   }
   .md .summary ul { margin: 0 0 .6em; }
 
+  /* Approve / Request changes on cards waiting for a human review */
+  .decide { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .decide button {
+    font-size: 12px; padding: 5px 10px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  }
+  .decide button:hover { border-color: var(--muted); }
+  .decide button.approve { border-color: color-mix(in srgb, var(--pass) 60%, var(--line)); color: var(--pass); }
+  .decide .sent { font-family: var(--mono); font-size: 11px; color: var(--pass); }
+  dialog#decide {
+    width: min(460px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px;
+    background: var(--panel); color: var(--text); padding: 20px;
+  }
+  dialog#decide::backdrop { background: rgba(5, 6, 10, .55); }
+  #decide h3 { margin: 0 0 4px; font-size: 15px; line-height: 1.35; }
+  #decide .sub { margin: 0 0 14px; font-size: 12px; color: var(--muted); }
+  #decide label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  #decide input, #decide textarea {
+    width: 100%; font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  }
+  #decide textarea { resize: vertical; min-height: 96px; }
+  #decide .msg { min-height: 1.4em; font-size: 12px; margin: 10px 0 0; }
+  #decide .msg.error { color: var(--human); } #decide .msg.ok { color: var(--pass); }
+  #decide .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  #decide .row button {
+    font: inherit; padding: 7px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--line); background: transparent; color: var(--text);
+  }
+  #decide .row button.primary { background: var(--active); border-color: var(--active); color: var(--bg); }
+  #decide .row button:disabled { opacity: .5; cursor: default; }
+
   footer {
     padding: 0 32px 32px; font-family: var(--mono); font-size: 11px; color: var(--faint);
     display: flex; gap: 20px; flex-wrap: wrap;
@@ -297,6 +329,24 @@
   <span id="totals"></span>
 </footer>
 
+<dialog id="decide" aria-labelledby="decide-title">
+  <form id="decide-form">
+    <h3 id="decide-title"></h3>
+    <p class="sub" id="decide-sub"></p>
+    <label for="decide-name">Your name</label>
+    <input id="decide-name" maxlength="60" autocomplete="name" required>
+    <div id="decide-text-wrap">
+      <label for="decide-text">What should change?</label>
+      <textarea id="decide-text" maxlength="2000"></textarea>
+    </div>
+    <p class="msg" id="decide-msg" role="status"></p>
+    <div class="row">
+      <button type="button" id="decide-cancel">Cancel</button>
+      <button type="submit" class="primary" id="decide-send">Approve</button>
+    </div>
+  </form>
+</dialog>
+
 <div id="overlay">
   <div class="scrim" data-close></div>
   <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="d-title">
@@ -336,6 +386,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
 let jobs = []
 let lastRender = ''
 const roundCache = new Map() // "<job>/<n>" -> verdicts of a finished round
+const sentDecisions = new Map() // "<job>/<stage>/<story>" -> verdict posted from this page
 let openJobId = null
 let openPath = null
 let openText = null
@@ -422,6 +473,27 @@ function storyBar(job) {
     `<span class="chip ${cls[s.status] || ''}" title="Story ${s.n}: ${esc(s.title)} (${esc(s.status)}${s.approved_by ? `, approved by @${esc(s.approved_by)}` : ''})">${s.n}</span>`).join('')}</div>`
 }
 
+function reviewKey(job) {
+  return `${job.id}/${job.stage}/${job.story || 0}/${job.final_fixes ? 'f' : ''}`
+}
+
+function reviewWhat(job) {
+  if (job.stage === 'spec-review') return 'the spec'
+  if (job.final_fixes) return 'the final-review fixes'
+  const s = job.stories?.[job.story - 1]
+  return s ? `story ${s.n}/${job.stories.length}: ${s.title}` : storyText(job)
+}
+
+function decideButtons(job) {
+  if (job.stage !== 'spec-review' && job.stage !== 'story-review') return ''
+  const sent = sentDecisions.get(reviewKey(job))
+  if (sent) return `<div class="decide"><span class="sent">${sent === 'approve' ? 'approved' : 'changes requested'} · the factory picks it up within a minute</span></div>`
+  return `<div class="decide">
+      <button type="button" class="approve" data-decide="approve" data-for="${esc(job.id)}">Approve</button>
+      <button type="button" data-decide="changes" data-for="${esc(job.id)}">Request changes</button>
+    </div>`
+}
+
 function card(job, rounds) {
   const live = LIVE.has(job.stage)
   const review = job.stage === 'spec-review' || job.stage === 'story-review'
@@ -455,6 +527,7 @@ function card(job, rounds) {
       ${job.stage === 'spec-review' ? `<div class="hint">read the spec on issue #${job.issue}<br>reply /approve or /changes &lt;what to change&gt;</div>`
         : job.stage === 'story-review' ? `<div class="hint">review the story's diff on PR #${job.pr}<br>reply /approve or /changes &lt;what to fix&gt;</div>`
         : job.stage === 'needs-human' ? `<div class="hint">${job.pr ? `merge PR #${job.pr} to approve<br>` : ''}or give feedback: /factory &lt;anything&gt;</div>` : ''}
+      ${decideButtons(job)}
     </article>`
 }
 
@@ -611,8 +684,81 @@ function closeDrawer() {
   document.body.classList.remove('open')
 }
 
+// ---- Approve / Request changes ---------------------------------------------
+// Posts /approve or /changes on GitHub through the request server (../request/),
+// which checks the job still waits for this exact review.
+
+let deciding = null
+
+function readName() {
+  try { return localStorage.getItem('factory.approverName') || '' } catch { return '' }
+}
+
+function saveName(name) {
+  try { localStorage.setItem('factory.approverName', name) } catch { /* private mode */ }
+}
+
+function openDecide(jobId, verdict) {
+  const job = jobs.find((j) => j.id === jobId)
+  if (!job) return
+  deciding = { job, verdict }
+  const where = job.stage === 'spec-review' ? `issue #${job.issue}` : `PR #${job.pr}`
+  $('decide-title').textContent = verdict === 'approve'
+    ? `Approve ${reviewWhat(job)}` : `Request changes on ${reviewWhat(job)}`
+  $('decide-sub').textContent = verdict === 'approve'
+    ? `Posts /approve on ${where}, signed with your name. The factory then continues.`
+    : `Posts /changes on ${where} with your words, signed with your name. The factory revises and asks you again.`
+  $('decide-text-wrap').hidden = verdict !== 'changes'
+  $('decide-text').required = verdict === 'changes'
+  $('decide-text').value = ''
+  $('decide-name').value = readName()
+  $('decide-msg').textContent = ''
+  $('decide-msg').className = 'msg'
+  $('decide-send').textContent = verdict === 'approve' ? 'Approve' : 'Request changes'
+  $('decide-send').disabled = false
+  $('decide').showModal()
+  ;(verdict === 'changes' && $('decide-name').value ? $('decide-text') : $('decide-name')).focus()
+}
+
+$('decide-cancel').addEventListener('click', () => $('decide').close())
+
+$('decide-form').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  if (!deciding) return
+  const { job, verdict } = deciding
+  const name = $('decide-name').value.trim()
+  saveName(name)
+  $('decide-send').disabled = true
+  $('decide-msg').className = 'msg'
+  $('decide-msg').textContent = 'Posting…'
+  try {
+    const res = await fetch('../request/api/decide', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Factory-Request': '1' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ job: job.id, verdict, name, text: $('decide-text').value,
+                             stage: job.stage, story: job.story ?? null, final_fixes: !!job.final_fixes }),
+    })
+    let data = {}
+    try { data = await res.json() } catch { /* not JSON */ }
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status}).`)
+    sentDecisions.set(reviewKey(job), verdict)
+    $('decide-msg').className = 'msg ok'
+    $('decide-msg').textContent = `Posted on ${data.posted}. The factory picks it up within a minute.`
+    lastRender = ''
+    await render()
+    setTimeout(() => $('decide').close(), 1400)
+  } catch (err) {
+    $('decide-msg').className = 'msg error'
+    $('decide-msg').textContent = err.message
+    $('decide-send').disabled = false
+  }
+})
+
 document.addEventListener('click', (e) => {
   if (e.target.closest('a')) return
+  const decideEl = e.target.closest('[data-decide]')
+  if (decideEl) return openDecide(decideEl.dataset.for, decideEl.dataset.decide)
   const cardEl = e.target.closest('[data-job]')
   if (cardEl) return openDrawer(cardEl.dataset.job)
   const fileEl = e.target.closest('[data-file]')
@@ -625,7 +771,9 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('[data-close]')) closeDrawer()
 })
 document.addEventListener('keydown', (e) => {
+  if ($('decide').open) return // the dialog handles its own keys; Escape closes it
   if (e.key === 'Escape') return closeDrawer()
+  if (e.target.closest?.('[data-decide]')) return // let Enter or Space press the button
   const cardEl = e.target.closest?.('[data-job]')
   if (cardEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDrawer(cardEl.dataset.job) }
 })
